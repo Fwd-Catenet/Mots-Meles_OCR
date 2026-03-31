@@ -1,0 +1,238 @@
+#include <gtk/gtk.h>
+#include "../../solver/include/solver.h"
+#include <unistd.h>
+#include <stdio.h>
+#include <linux/limits.h>
+
+typedef struct {
+  GtkWidget *image;
+  char* filepath;
+} CallbackOpenData;
+
+
+
+void show(GtkWidget* window)
+{
+    g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+    gtk_widget_show_all(window);
+    gtk_main();
+}
+
+
+char* on_file_chosen(GtkWidget *widget, gpointer data) {
+    GtkFileChooser *chooser = GTK_FILE_CHOOSER(widget);
+    GtkWidget *image = GTK_WIDGET(data);
+    char *filename = gtk_file_chooser_get_filename(chooser);
+
+    if (filename) {
+        const char *image_extensions[] = {".jpg", ".jpeg", ".png", ".bmp", ".gif", NULL};
+        gboolean is_image = FALSE;
+
+        for (const char **ext = image_extensions; *ext; ++ext) {
+            if (g_str_has_suffix(filename, *ext)) {
+                is_image = TRUE;
+                break;
+            }
+        }
+
+        if (is_image) {
+            g_print("Selected file: %s\n", filename);
+
+            GdkPixbuf *pixbuf = gdk_pixbuf_new_from_file(filename, NULL);
+            if (pixbuf) {
+                GdkPixbuf *scaled_pixbuf = gdk_pixbuf_scale_simple(
+                    pixbuf, 
+                    300,
+                    300,
+                    GDK_INTERP_BILINEAR
+                );
+                gtk_image_set_from_pixbuf(GTK_IMAGE(image), scaled_pixbuf);
+                g_object_unref(scaled_pixbuf);
+                g_object_unref(pixbuf);
+            }
+        } else {
+            g_print("The selected file is not a valid image.\n");
+        }
+        char* file_to_return = strdup(filename);
+        g_free(filename);
+        gtk_widget_destroy(GTK_WIDGET(chooser));
+        return file_to_return;
+    } else {
+        g_print("No file selected.\n");
+    }
+
+    gtk_widget_destroy(GTK_WIDGET(chooser));
+    return 0;
+}
+
+
+void open_file_chooser(GtkWidget *button, gpointer dataStruct) {
+    GtkWidget *dialog;
+    CallbackOpenData* data = dataStruct;
+    GtkWidget* image = data -> image;
+
+    dialog = gtk_file_chooser_dialog_new(
+        "Choose your game",
+        GTK_WINDOW(image),
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        "Cancel", GTK_RESPONSE_CANCEL,
+        "Open", GTK_RESPONSE_ACCEPT,
+        NULL
+    );
+
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char* filepath = on_file_chosen(dialog, image);
+        printf("filepath var is = %s\n", filepath);
+        strcpy(data -> filepath, filepath);
+        free (filepath);
+    } else {
+        gtk_widget_destroy(dialog);
+    }
+}
+
+char* get_image_path()
+{
+    static char* image_path = NULL;
+    if (image_path == NULL)
+    {
+        image_path[0] = '\0';
+    }
+    return image_path;
+}
+
+/*
+static void run_solver (GtkButton *button, gpointer clickData)
+{
+
+    printf("click!  \n");
+    CallbackOpenData *data = clickData;
+    GtkWidget* resultLabel = data -> arg1;
+
+    char word[] = "hori";
+    int* res = solver(word, "files/grid.txt");
+
+    if (res[0] != -1)
+    {
+        gtk_label_set_text(GTK_LABEL(resultLabel), "found !");
+        printf("(%d,%d)(%d,%d)\n",res[2], res[3], res[0], res[1]);
+    }
+    else
+    {
+        gtk_label_set_text(GTK_LABEL(resultLabel), "not found...");
+        printf("Not found\n");
+    }
+
+    free(res);  
+}
+
+*/
+
+
+void apply_css(GtkWidget *widget, const char *css_data) {
+    GtkCssProvider *provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(provider, css_data, -1, NULL);
+    
+    GtkStyleContext *context = gtk_widget_get_style_context(widget);
+    gtk_style_context_add_provider(context, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
+    
+    g_object_unref(provider);
+}
+
+
+int window(int argc, char** argv)
+{
+	GtkWidget *window;
+    gtk_init(&argc, &argv);
+    window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_default_size(GTK_WINDOW(window), 500, 500);
+    gtk_window_set_title(GTK_WINDOW(window), "Projet OC L'Abeille COOOOOOL");
+    apply_css(window, "window { background-color: #dae0e3 }");
+
+    GtkWidget* title = gtk_label_new("Bienvenue sur le projet OCR !");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_valign(title, GTK_ALIGN_START);
+
+
+    gtk_label_set_use_markup(GTK_LABEL(title), TRUE); // Enable markup
+    apply_css(title, "label { font: 18px 'Courier New'; color: green; border: 1px solid black; padding: 5px; background-color: white; }");
+
+    // Create a vertical box (container)
+    GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_container_add(GTK_CONTAINER(window), vbox);
+    gtk_box_pack_start(GTK_BOX(vbox), title, FALSE, FALSE, 0);
+
+
+    GtkWidget* resultLabel = gtk_label_new("");
+    gtk_box_pack_start(GTK_BOX(vbox), resultLabel, FALSE, FALSE, 0);
+    apply_css(resultLabel, "label { font: 18px 'Impact'; color: purple; margin: 5px; font-weight: bold }");
+
+
+// Load the image into a GdkPixbuf
+GdkPixbuf *pixbuf = gdk_pixbuf_new_from_file("files/abeille_cool.png", NULL);
+int img_width = gdk_pixbuf_get_width(pixbuf);
+int img_height = gdk_pixbuf_get_height(pixbuf);
+
+float aspect_ratio = (float)img_width / img_height;
+
+// Create the GtkImage from the pixbuf
+GtkWidget *image = gtk_image_new_from_pixbuf(pixbuf);
+g_object_unref(pixbuf); // Free the pixbuf
+
+// Create the GtkAspectFrame
+GtkWidget *aspect_frame = gtk_aspect_frame_new(NULL, 0.5, 0.5, aspect_ratio, TRUE);
+gtk_container_add(GTK_CONTAINER(aspect_frame), image);
+
+// Add the aspect frame to the vbox with expand and fill set to TRUE
+gtk_box_pack_start(GTK_BOX(vbox), aspect_frame, TRUE, TRUE, 0);
+
+// Remove size constraints and adjust CSS if necessary
+// gtk_widget_set_size_request(image, -1, 50); // Commented out
+apply_css(image, "image { margin: 25px; }"); // Updated CSS without max-height
+
+
+
+    //GtkWidget *image = gtk_image_new_from_file("files/abeille_cool.png");
+    GtkWidget *openBtn = gtk_button_new_with_label("OPEN NEW GAME");
+
+    CallbackOpenData *openData = g_new0 (CallbackOpenData, 1);
+    openData->image = image;
+    openData->filepath = malloc(256 * sizeof(char));
+
+    gtk_widget_set_size_request(openBtn, 10, 20);
+    g_signal_connect(openBtn, "clicked", G_CALLBACK(open_file_chooser), openData);
+    gtk_box_pack_start(GTK_BOX(vbox), openBtn, FALSE, FALSE, 0);
+    apply_css(openBtn, "button { font: 15px 'Courier New'; font-weight: bold; border: solid 1px black; cursor: pointer; box-shadow: 0px 3px 22px -20px rgba(0,0,0,0.75); background: linear-gradient(0deg, rgba(229,251,255,1) 0%, rgba(169,187,250,1) 51%, rgba(229,251,255,1) 100%); }");
+    
+    //gtk_widget_set_size_request(image, -1, 50); // Set maximum height to 50px
+    //gtk_box_pack_start(GTK_BOX(vbox), image, FALSE, FALSE, 0);
+    //apply_css(image, "image { margin: 25px; max-height: 50px; }");
+
+
+
+/*    GtkWidget* startBtn = gtk_button_new_with_label("Start !");
+    gtk_box_pack_end(GTK_BOX(vbox), startBtn, FALSE, FALSE, 0);
+*/
+
+    GtkWidget *errorLabel = gtk_label_new("Error : ceci est une error de con !");
+    gtk_box_pack_end(GTK_BOX(vbox), errorLabel, FALSE, FALSE, 0);
+    apply_css(errorLabel, "label { font: 10px 'Courrier New'; color: red; font-weight: bold }");
+
+    show(window);
+
+/*
+    GtkWidget *btn = gtk_button_new_with_label("Solve !");
+    CallbackData *data = g_new0 (CallbackData, 1);
+    data->arg1 = resultLabel;
+    g_signal_connect (btn, "clicked", G_CALLBACK (run_solver), data);
+    gtk_box_pack_start(GTK_BOX(vbox), btn, FALSE, FALSE, 0);
+    apply_css(btn, "label { font: 18px ; color: green; margin: 5px; font-weight: bold; background-color: rgb(100,100,30); }");
+
+*/
+
+
+
+    return 0;
+
+}
+
+
